@@ -56,15 +56,30 @@ async function openCourse(page, board, grade, subject, component = 'All componen
   page.on('pageerror', error=>errors.push(error.message));
   await page.goto(url+'#study',{waitUntil:'load'});
   await page.waitForFunction(()=>window.STUDYAI_LONG_NOTES_STATUS && document.querySelector('#study'));
-  await page.waitForTimeout(400);
+  // Wait for the real onboarding decision, rather than guessing its startup delay.
+  await page.waitForFunction(()=>window.StudyAIProduct?.prefs?.().onboardingComplete ||
+    document.querySelector('#studyai-onboarding')?.open);
   if(await page.locator('#studyai-onboarding[open]').count()) {
-    await page.evaluate(()=>document.querySelector('[data-onboarding-skip]')?.click());
-    await page.waitForFunction(()=>!document.querySelector('#studyai-onboarding')?.open);
+    await page.locator('[data-onboarding-skip]').click();
   }
-  if(await page.locator('#help-guided-tour:not(.hidden)').count()) {
-    await page.locator('[data-tour-skip]').click();
-    await page.locator('[data-tour-skip-confirm]').click();
-  }
+  await page.waitForFunction(()=>window.StudyAIProduct?.prefs?.().onboardingComplete &&
+    !document.querySelector('#studyai-onboarding')?.open && !!window.StudyAIHelp);
+  const initial=await openCourse(page,'CBSE','Class 9','Mathematics');
+  // More than the old 600ms poll plus 350ms launch delay: the first-run
+  // tutorial must not take over an active chapter.
+  await page.waitForTimeout(1250);
+  check(await page.evaluate(()=>location.hash==='#study' &&
+    !window.StudyAIHelp.isTourActive() && !document.getElementById('study').hidden),
+    'first-run tutorial does not redirect a deep-linked study session');
+  check((await page.locator('#note-title').innerText())===initial.first.title,
+    'active chapter survives the first-run tutorial scheduling window');
+
+  // Entering Today should still offer the automatic tutorial.
+  await page.evaluate(()=>{location.hash='#today'});
+  await page.waitForSelector('#help-guided-tour:not(.hidden)',{timeout:5000});
+  await page.locator('[data-tour-skip]').click();
+  await page.locator('[data-tour-skip-confirm]').click();
+  await page.waitForFunction(()=>!window.StudyAIHelp.isTourActive());
 
   for(const [board,grade,subject,component] of [
     ['CBSE','Class 9','Mathematics','All components'],

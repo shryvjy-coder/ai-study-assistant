@@ -30,7 +30,15 @@ async function openCourse(page, board, grade, subject, component = 'All componen
     current.topic=null;
     current.topicId=null;
     renderFilters();
-    const chapters=topicList();
+    // Independently read the actual sidebar order, not the raw catalogue order.
+    // Check that the sidebar still contains exactly the filtered course.
+    const entries=topicList();
+    const byId=new Map(entries.map(entry=>[entry.id,entry]));
+    const ids=[...document.querySelectorAll('#chapter-list .chapter-item[data-id]')]
+      .map(button=>button.dataset.id);
+    if(ids.length!==entries.length || new Set(ids).size!==ids.length ||
+       ids.some(id=>!byId.has(id)))throw new Error('Sidebar differs from filtered catalogue');
+    const chapters=ids.map(id=>byId.get(id));
     if(chapters.length<2)throw new Error('Expected multiple chapters');
     openTopic(chapters[0].title, chapters[0].id);
     location.hash='#study';
@@ -56,15 +64,30 @@ async function openCourse(page, board, grade, subject, component = 'All componen
   page.on('pageerror', error=>errors.push(error.message));
   await page.goto(url+'#study',{waitUntil:'load'});
   await page.waitForFunction(()=>window.STUDYAI_LONG_NOTES_STATUS && document.querySelector('#study'));
-  await page.waitForTimeout(400);
+  // Wait for the real onboarding decision, rather than guessing its startup delay.
+  await page.waitForFunction(()=>window.StudyAIProduct?.prefs?.().onboardingComplete ||
+    document.querySelector('#studyai-onboarding')?.open);
   if(await page.locator('#studyai-onboarding[open]').count()) {
-    await page.evaluate(()=>document.querySelector('[data-onboarding-skip]')?.click());
-    await page.waitForFunction(()=>!document.querySelector('#studyai-onboarding')?.open);
+    await page.locator('[data-onboarding-skip]').click();
   }
-  if(await page.locator('#help-guided-tour:not(.hidden)').count()) {
-    await page.locator('[data-tour-skip]').click();
-    await page.locator('[data-tour-skip-confirm]').click();
-  }
+  await page.waitForFunction(()=>window.StudyAIProduct?.prefs?.().onboardingComplete &&
+    !document.querySelector('#studyai-onboarding')?.open && !!window.StudyAIHelp);
+  const initial=await openCourse(page,'CBSE','Class 9','Mathematics');
+  // More than the old 600ms poll plus 350ms launch delay: the first-run
+  // tutorial must not take over an active chapter.
+  await page.waitForTimeout(1250);
+  check(await page.evaluate(()=>location.hash==='#study' &&
+    !window.StudyAIHelp.isTourActive() && !document.getElementById('study').hidden),
+    'first-run tutorial does not redirect a deep-linked study session');
+  check((await page.locator('#note-title').innerText())===initial.first.title,
+    'active chapter survives the first-run tutorial scheduling window');
+
+  // Entering Today should still offer the automatic tutorial.
+  await page.evaluate(()=>{location.hash='#today'});
+  await page.waitForSelector('#help-guided-tour:not(.hidden)',{timeout:5000});
+  await page.locator('[data-tour-skip]').click();
+  await page.locator('[data-tour-skip-confirm]').click();
+  await page.waitForFunction(()=>!window.StudyAIHelp.isTourActive());
 
   for(const [board,grade,subject,component] of [
     ['CBSE','Class 9','Mathematics','All components'],
@@ -74,8 +97,14 @@ async function openCourse(page, board, grade, subject, component = 'All componen
     const chapters=await openCourse(page,board,grade,subject,component);
     const label=board+' / '+grade+' / '+subject+' / '+component;
     check(await page.locator('#tab-notes > .chapter-next-nav').count()===1,label+' has a next-chapter navigation at the end of Full notes');
-    const actualLabel=await page.locator('.chapter-next-nav .next-chapter-name').innerText();
-    check(actualLabel===chapters.second.title,label+' next-chapter title matches the visible chapter order');
+    const footer=page.locator('#tab-notes > .chapter-next-nav');
+    const currentId=await footer.getAttribute('data-chapter-id');
+    const nextId=await footer.locator('#next-chapter-button').getAttribute('data-next-chapter-id');
+    const actualLabel=await footer.locator('.next-chapter-name').textContent();
+    check(currentId===chapters.first.id,label+' footer belongs to the open chapter: '+JSON.stringify({currentId,expected:chapters.first.id}));
+    check(nextId===chapters.second.id,label+' next-chapter ID matches the visible chapter order: '+JSON.stringify({nextId,expected:chapters.second.id}));
+    check(actualLabel===chapters.second.title,label+' next-chapter title matches the visible chapter order: '+JSON.stringify({actualLabel,expected:chapters.second.title}));
+    check(await footer.locator('.next-chapter-name').isVisible(),label+' next-chapter title is visible');
     check(await page.locator('#next-chapter-button').isEnabled(),label+' next-chapter button is enabled');
     check(await page.evaluate(()=>document.querySelector('#tab-notes').lastElementChild.id==='next-chapter-button' ||
       document.querySelector('#tab-notes').lastElementChild.classList.contains('chapter-next-nav')),

@@ -142,24 +142,10 @@ def social_login(provider, email, sub, name=''):
             conn.execute("UPDATE users SET last_login=?, name=CASE WHEN name='' THEN ? ELSE name END WHERE id=?", (now, name or '', user_id))
             return user_id
 
-        user = conn.execute('SELECT id FROM users WHERE email=?', (email,)).fetchone()
-        if user:
-            user_id = user['id']
-            conn.execute("UPDATE users SET last_login=?, name=CASE WHEN name='' THEN ? ELSE name END WHERE id=?", (now, name or '', user_id))
-        else:
-            if os.getenv('BETA_ACCESS_CODE', '').strip():
-                raise ValueError('Private beta account creation requires an invite code. Create the account with email/password first.')
-            user_id = insert_and_get_id(
-                conn,
-                'INSERT INTO users(email,name,password_hash,created_at,last_login) VALUES(?,?,?,?,?)',
-                (email, name or '', None, now, now),
-            )
-        conn.execute(
-            '''INSERT INTO oauth_identities(user_id,provider,provider_sub,created_at) VALUES(?,?,?,?)
-               ON CONFLICT(provider,provider_sub) DO NOTHING''',
-            (user_id, provider, sub, now),
-        )
-        return user_id
+        # A provider email is not proof that the caller owns an existing StudyAI
+        # account. Until explicit authenticated linking is implemented, only
+        # previously enrolled provider identities may sign in.
+        raise ValueError('Social sign-in is available only for previously linked identities.')
 
 
 @app.get('/')

@@ -100,6 +100,8 @@ The existing SAT diagnostic, adaptive practice, custom tests, reports, and searc
 
 Social sign-in cannot be activated with fake credentials. Each provider requires you to register StudyAI as an application and obtain your own client ID / secret (and Apple private-key details).
 
+**Private-beta containment:** only previously enrolled provider identities may sign in. New OAuth registration and implicit account linking are disabled until a verified, authenticated linking flow is implemented and tested. New beta users should register with email/password. Review existing identity enrollment and provider configuration before enabling social sign-in for beta testers.
+
 ---
 
 # Run StudyAI on Windows

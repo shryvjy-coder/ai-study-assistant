@@ -24,6 +24,7 @@ with tempfile.TemporaryDirectory(prefix="studyai-prebeta-") as temp_dir:
         os.environ["DATABASE_PATH"] = str(Path(temp_dir) / "studyai.sqlite")
 
     from app import app, social_login  # noqa: E402
+    from database import db  # noqa: E402
 
     client = app.test_client()
     checks = 0
@@ -84,9 +85,41 @@ with tempfile.TemporaryDirectory(prefix="studyai-prebeta-") as temp_dir:
     check(created.status_code == 200 and created.get_json()["user"]["email"] == "beta@example.test",
           "registration accepts the correct beta access code")
 
+    beta_user_id = created.get_json()["user"]["id"]
+
+    def reject_unknown_identity(provider, email, subject):
+        try:
+            social_login(provider, email, subject, "Synthetic OAuth Test")
+        except ValueError:
+            return True
+        return False
+
+    check(reject_unknown_identity("google", "beta@example.test", "unknown-google-sub"),
+          "unknown OAuth identity cannot implicitly attach to an existing account")
+    # The policy is independent of invite mode.
+    os.environ.pop("BETA_ACCESS_CODE")
+    try:
+        check(reject_unknown_identity("google", "new-oauth@example.test", "new-public-sub"),
+              "new OAuth account enrollment is disabled until a safe flow exists")
+        check(reject_unknown_identity("microsoft", "beta@example.test", "unknown-microsoft-sub"),
+              "unknown OAuth identity cannot attach outside invite mode")
+    finally:
+        os.environ["BETA_ACCESS_CODE"] = "beta-test-code"
+
+    with db() as conn:
+        identity_count = conn.execute(
+            "SELECT COUNT(*) AS total FROM oauth_identities WHERE user_id=?", (beta_user_id,)
+        ).fetchone()["total"]
+        check(identity_count == 0, "rejected OAuth attempts do not persist identities")
+        # Seed a synthetic previously enrolled identity; never use a real account.
+        conn.execute(
+            "INSERT INTO oauth_identities(user_id,provider,provider_sub,created_at) VALUES(?,?,?,?)",
+            (beta_user_id, "google", "existing-beta-google-sub", 1),
+        )
     linked_user = social_login("google", "beta@example.test", "existing-beta-google-sub", "Beta Tester")
-    check(isinstance(linked_user, int) and linked_user > 0,
-          "existing beta account may link a configured OAuth identity")
+    check(linked_user == beta_user_id, "previously linked OAuth identity still signs into its owner")
+    check(reject_unknown_identity("google", "beta@example.test", "another-google-sub"),
+          "existing provider link does not authorize a different provider identity")
 
     empty_state = client.get("/api/state").get_json()
     check(empty_state["has_state"] is False, "new beta account starts without cloud state")

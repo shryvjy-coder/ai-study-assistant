@@ -50,6 +50,8 @@
   let tourActive=false;
   let tourLayoutFrame=0;
   let tourReadyTimer=null;
+  let tourStartTimer=null;
+  const onToday=()=>['','#today','#home'].includes(location.hash);
   let tourLastFocus=null;
 
   function cardMarkup(g){
@@ -295,7 +297,7 @@
   async function startTour(options={}){
     const auto=!!options.auto;
     if(tourActive||(auto&&tourSeen()))return;
-    if(auto&&document.querySelector('dialog[open]'))return;
+    if(auto&&(!onToday()||document.querySelector('dialog[open]')))return;
     tourIndex=0;tourActive=true;tourLastFocus=document.activeElement;
     const overlay=ensureTourOverlay();
     overlay.classList.remove('hidden');overlay.setAttribute('aria-hidden','false');
@@ -312,17 +314,30 @@
     if(tourLastFocus&&typeof tourLastFocus.focus==='function')tourLastFocus.focus();
   }
 
-  function armFirstRunTutorial(){
-    if(tourSeen())return;
+  function cancelAutomaticTour(){
     clearInterval(tourReadyTimer);
+    clearTimeout(tourStartTimer);
+    tourReadyTimer=null;
+    tourStartTimer=null;
+  }
+
+  function armFirstRunTutorial(){
+    cancelAutomaticTour();
+    // Automatic onboarding must never take over a deep-linked study session.
+    // Manual replay remains available from Help on every route.
+    if(tourSeen()||tourActive||!onToday())return;
     const tryStart=()=>{
-      if(tourSeen()){clearInterval(tourReadyTimer);return}
-      const product=window.StudyAIProduct;
-      const ready=!!product?.prefs?.().onboardingComplete;
-      const modalOpen=!!document.querySelector('dialog[open]');
-      if(!ready||modalOpen)return;
+      if(tourSeen()||tourActive||!onToday()){cancelAutomaticTour();return}
+      const ready=!!window.StudyAIProduct?.prefs?.().onboardingComplete;
+      if(!ready||document.querySelector('dialog[open]'))return;
       clearInterval(tourReadyTimer);
-      setTimeout(()=>startTour({auto:true}),350);
+      tourReadyTimer=null;
+      tourStartTimer=setTimeout(()=>{
+        tourStartTimer=null;
+        if(tourSeen()||tourActive||!onToday())return;
+        if(document.querySelector('dialog[open]')){armFirstRunTutorial();return}
+        startTour({auto:true});
+      },350);
     };
     tourReadyTimer=setInterval(tryStart,600);
     tryStart();
@@ -330,6 +345,7 @@
 
   window.addEventListener('resize',scheduleTourLayout);
   window.addEventListener('scroll',scheduleTourLayout,{passive:true});
+  window.addEventListener('hashchange',armFirstRunTutorial);
 
   window.StudyAIHelp={
     startTour:()=>startTour({auto:false}),

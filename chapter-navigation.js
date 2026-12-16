@@ -17,10 +17,16 @@
     if (!panel) return result;
 
     // renderReaderContent can run repeatedly when filters or deferred notes refresh.
-    panel.querySelector('.chapter-next-nav')?.remove();
+    panel.querySelectorAll('.chapter-next-nav').forEach(node => node.remove());
     if (!entry || !entry.id) return result;
 
-    const chapters = topicList();
+    // The sidebar groups topics by textbook, so its displayed order may differ
+    // from the raw order values (especially across books and paper components).
+    // Resolve the next chapter from the actual rendered catalogue, by stable ID.
+    const byId = new Map(topicList().map(chapter => [chapter.id, chapter]));
+    const chapters = [...document.querySelectorAll('#chapter-list .chapter-item[data-id]')]
+      .map(button => byId.get(button.dataset.id))
+      .filter(Boolean);
     const index = chapters.findIndex(chapter => chapter.id === entry.id);
     if (index < 0) return result;
 
@@ -28,6 +34,7 @@
     const nav = document.createElement('nav');
     nav.className = 'chapter-next-nav';
     nav.setAttribute('aria-label', 'Chapter navigation');
+    nav.dataset.chapterId = entry.id;
 
     const summary = document.createElement('div');
     summary.className = 'chapter-next-summary';
@@ -50,6 +57,7 @@
     if (next) {
       button.textContent = 'Next chapter →';
       button.setAttribute('aria-label', 'Next chapter: ' + next.title);
+      button.dataset.nextChapterId = next.id;
       button.addEventListener('click', (event) => {
         // Stop delegated link/route handlers from overriding a chapter button click.
         event.preventDefault();

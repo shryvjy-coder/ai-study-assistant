@@ -30,7 +30,15 @@ async function openCourse(page, board, grade, subject, component = 'All componen
     current.topic=null;
     current.topicId=null;
     renderFilters();
-    const chapters=topicList();
+    // Independently read the actual sidebar order, not the raw catalogue order.
+    // Check that the sidebar still contains exactly the filtered course.
+    const entries=topicList();
+    const byId=new Map(entries.map(entry=>[entry.id,entry]));
+    const ids=[...document.querySelectorAll('#chapter-list .chapter-item[data-id]')]
+      .map(button=>button.dataset.id);
+    if(ids.length!==entries.length || new Set(ids).size!==ids.length ||
+       ids.some(id=>!byId.has(id)))throw new Error('Sidebar differs from filtered catalogue');
+    const chapters=ids.map(id=>byId.get(id));
     if(chapters.length<2)throw new Error('Expected multiple chapters');
     openTopic(chapters[0].title, chapters[0].id);
     location.hash='#study';
@@ -89,8 +97,14 @@ async function openCourse(page, board, grade, subject, component = 'All componen
     const chapters=await openCourse(page,board,grade,subject,component);
     const label=board+' / '+grade+' / '+subject+' / '+component;
     check(await page.locator('#tab-notes > .chapter-next-nav').count()===1,label+' has a next-chapter navigation at the end of Full notes');
-    const actualLabel=await page.locator('.chapter-next-nav .next-chapter-name').innerText();
-    check(actualLabel===chapters.second.title,label+' next-chapter title matches the visible chapter order');
+    const footer=page.locator('#tab-notes > .chapter-next-nav');
+    const currentId=await footer.getAttribute('data-chapter-id');
+    const nextId=await footer.locator('#next-chapter-button').getAttribute('data-next-chapter-id');
+    const actualLabel=await footer.locator('.next-chapter-name').textContent();
+    check(currentId===chapters.first.id,label+' footer belongs to the open chapter: '+JSON.stringify({currentId,expected:chapters.first.id}));
+    check(nextId===chapters.second.id,label+' next-chapter ID matches the visible chapter order: '+JSON.stringify({nextId,expected:chapters.second.id}));
+    check(actualLabel===chapters.second.title,label+' next-chapter title matches the visible chapter order: '+JSON.stringify({actualLabel,expected:chapters.second.title}));
+    check(await footer.locator('.next-chapter-name').isVisible(),label+' next-chapter title is visible');
     check(await page.locator('#next-chapter-button').isEnabled(),label+' next-chapter button is enabled');
     check(await page.evaluate(()=>document.querySelector('#tab-notes').lastElementChild.id==='next-chapter-button' ||
       document.querySelector('#tab-notes').lastElementChild.classList.contains('chapter-next-nav')),

@@ -7,7 +7,7 @@ Status labels: verified by named evidence, partial, or pending. Historical CI is
 | Priority | Task | Baseline status | Acceptance evidence |
 | --- | --- | --- | --- |
 | P0 | Prevent implicit OAuth account linking | Containment tests passed: 34 server checks each on SQLite and PostgreSQL in CI run 49515205044; live provider enrollment review pending | SQLite and PostgreSQL regression checks; review existing links and provider configuration before beta |
-| P0 | Restore green main CI | Curriculum-browser failed in chapter navigation on 22 October; delayed tutorial route takeover addressed on this branch; new full CI pending | All four CI jobs pass, including skipped downstream browser suites |
+| P0 | Restore green main CI | Curriculum-browser failed in chapter navigation on 22 October; delayed tutorial regression passed in run 49515752640; next-title mismatch remained; footer now follows rendered sidebar order with stable-ID assertions, full CI pending | All four CI jobs pass, including skipped downstream browser suites |
 | P0 | Reverify hosted deployment | Historical hosted smoke passed 22 October; current direct access unverified | Fresh smoke, deployed revision confirmation, disposable account end-to-end test |
 | P1 | Class 9 Maths release candidate | Structural and browser checks exist; textbook verification incomplete | Chapter-by-chapter authoritative source review, working navigation and progress |
 | P1 | Core learner flow and responsive UX | Historical browser suite passed | Desktop/mobile/tablet manual checks and repeatable browser tests |
